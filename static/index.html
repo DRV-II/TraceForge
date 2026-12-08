@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Native Debug Explorer</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">Native C debugging · GDB/MI</p>
+      <h1 id="app-title">Native Debug Explorer</h1>
+    </div>
+    <div class="session-summary">
+      <span id="state-pill" class="pill neutral">Loading</span>
+      <span id="view-label" class="muted">Debug profile</span>
+      <span id="pid-label" class="muted">No target PID</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="toolbar panel">
+      <div class="primary-actions">
+        <button id="start-button" class="primary">1. Start debug session</button>
+        <button id="run-button" class="primary" disabled>2. Run managed command</button>
+        <button id="continue-button" disabled>Continue to next stage</button>
+        <button id="detach-button" class="danger" disabled>Detach safely</button>
+      </div>
+      <details id="advanced-controls">
+        <summary>Advanced stepping</summary>
+        <div class="advanced-actions">
+          <button data-action="next" disabled>Step over</button>
+          <button data-action="step" disabled>Step into</button>
+          <button data-action="finish" disabled>Finish function</button>
+        </div>
+      </details>
+      <p id="action-message" class="action-message">Start a debugger session for the configured target.</p>
+    </section>
+
+    <section class="workspace">
+      <aside class="timeline panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Guided workflow</p>
+            <h2 id="test-title">Configured workflow</h2>
+          </div>
+          <span id="progress-label" class="muted">0 stages</span>
+        </div>
+        <ol id="stage-list" class="stage-list"></ol>
+      </aside>
+
+      <section class="center-column">
+        <article class="explanation panel">
+          <div class="panel-heading">
+            <div>
+              <p id="stage-kind" class="eyebrow">Waiting</p>
+              <h2 id="stage-title">Start the session to begin</h2>
+            </div>
+            <div class="stop-navigation">
+              <span id="function-name" class="code-chip">No function</span>
+              <div class="history-actions">
+                <button id="previous-stop" class="small" disabled>Previous</button>
+                <button id="next-stop" class="small" disabled>Next</button>
+                <button id="current-stop" class="small" disabled>Current</button>
+              </div>
+            </div>
+          </div>
+          <p id="stage-explanation" class="lead">
+            The browser will stop at configured native boundaries and explain each one.
+          </p>
+          <div class="io-grid">
+            <div>
+              <h3>Input</h3>
+              <p id="expected-input">—</p>
+            </div>
+            <div>
+              <h3>Expected output</h3>
+              <p id="expected-output">—</p>
+            </div>
+          </div>
+          <div id="values-section" class="values-section hidden">
+            <h3>Observed values</h3>
+            <dl id="observed-values"></dl>
+          </div>
+        </article>
+
+        <article class="source panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Current source</p>
+              <h2 id="source-name">No live stop</h2>
+            </div>
+            <div class="source-navigation">
+              <span id="source-location" class="code-chip">—</span>
+              <div class="source-actions">
+                <button id="source-back" class="small" disabled>Return to call</button>
+                <button id="source-forward" class="small" disabled>Forward</button>
+                <button id="source-origin" class="small" disabled>Stop source</button>
+              </div>
+            </div>
+          </div>
+          <pre id="source-code" aria-label="Source code"><code>Select Start debug session to attach to the target.</code></pre>
+        </article>
+      </section>
+
+      <aside class="details-column">
+        <section class="panel compact">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Native stack</p>
+              <h2>Call stack</h2>
+            </div>
+          </div>
+          <ol id="stack-list" class="stack-list">
+            <li class="muted">No native stop yet.</li>
+          </ol>
+        </section>
+
+        <section class="panel compact output-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Managed client</p>
+              <h2 id="runner-title">Process output</h2>
+            </div>
+            <button id="clear-output" class="small">Clear</button>
+          </div>
+          <pre id="sql-output"><code>Waiting for runner output…</code></pre>
+        </section>
+
+        <section class="panel compact diagnostics-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Preflight</p>
+              <h2>Environment</h2>
+            </div>
+          </div>
+          <dl id="environment-list" class="environment-list"></dl>
+          <div id="warnings" class="warnings hidden"></div>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

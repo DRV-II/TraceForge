@@ -1,0 +1,20 @@
+{
+  "id": "generic-c-attach",
+  "title": "TraceForge",
+  "description": "Attach to an existing native process",
+  "source_roots": [],
+  "symbol_globs": [
+    "**/*.c",
+    "**/*.h",
+    "**/*.cpp",
+    "**/*.hpp"
+  ],
+  "symbol_name_pattern": "[A-Za-z_][A-Za-z0-9_]*",
+  "breakpoints": [],
+  "stages": [],
+  "runner": {
+    "type": "none",
+    "title": "Process output",
+    "run_label": "No managed runner"
+  }
+}
