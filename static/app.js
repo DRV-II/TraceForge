@@ -33,7 +33,7 @@ const ui = {
   sourceLocation: document.getElementById("source-location"),
   sourceCode: document.getElementById("source-code"),
   stack: document.getElementById("stack-list"),
-  sqlOutput: document.getElementById("sql-output"),
+  runnerOutput: document.getElementById("runner-output"),
   runnerTitle: document.getElementById("runner-title"),
   environment: document.getElementById("environment-list"),
   warnings: document.getElementById("warnings"),
@@ -470,10 +470,12 @@ function restoreStageProgress() {
 }
 
 function appendRunnerOutput(line) {
-  const current = ui.sqlOutput.textContent === "Waiting for runner output…" ? "" : ui.sqlOutput.textContent;
+  const current = ui.runnerOutput.textContent === "Waiting for runner output…"
+    ? ""
+    : ui.runnerOutput.textContent;
   const updated = `${current}${current ? "\n" : ""}${line}`;
-  ui.sqlOutput.textContent = updated.slice(-100000);
-  ui.sqlOutput.scrollTop = ui.sqlOutput.scrollHeight;
+  ui.runnerOutput.textContent = updated.slice(-100000);
+  ui.runnerOutput.scrollTop = ui.runnerOutput.scrollHeight;
 }
 
 async function post(path, message) {
@@ -509,8 +511,6 @@ function handleEvent(event) {
     setActionMessage("Stopped. Review this stage, then continue.");
   } else if (event.type === "debug.resumed") {
     setActionMessage(`Running after ${event.action}.`);
-  } else if (event.type === "sql.output") {
-    appendRunnerOutput(event.line);
   } else if (event.type === "runner.output") {
     appendRunnerOutput(event.line);
   } else if (event.type === "test.completed") {
@@ -568,7 +568,7 @@ ui.detach.addEventListener("click", () => post("/api/session/stop", "Detaching G
 ui.advanced.forEach((button) => {
   button.addEventListener("click", () => post(`/api/debug/${button.dataset.action}`, `${button.textContent}…`));
 });
-ui.clearOutput.addEventListener("click", () => { ui.sqlOutput.textContent = ""; });
+ui.clearOutput.addEventListener("click", () => { ui.runnerOutput.textContent = ""; });
 ui.previousStop.addEventListener("click", () => renderHistoryStop(displayedHistoryIndex - 1));
 ui.nextStop.addEventListener("click", () => renderHistoryStop(displayedHistoryIndex + 1));
 ui.currentStop.addEventListener("click", showCurrentStop);

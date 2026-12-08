@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
 from pathlib import Path
 import re
 import threading
@@ -19,6 +20,8 @@ class SourceAccess:
         roots: list[Path],
         symbol_globs: list[str] | None = None,
         symbol_name_pattern: str = r"[A-Za-z_][A-Za-z0-9_]*",
+        source_extensions: list[str] | None = None,
+        excluded_source_patterns: list[str] | None = None,
     ) -> None:
         """Resolve approved roots and configure source-symbol indexing."""
         approved_roots: list[Path] = []
@@ -31,6 +34,24 @@ class SourceAccess:
         self.roots = list(dict.fromkeys(approved_roots))
         self.symbol_roots = self.roots
         self.symbol_globs = tuple(symbol_globs or ["**/*.c", "**/*.h"])
+        self.source_extensions = frozenset(
+            extension.lower()
+            for extension in (
+                source_extensions
+                or [
+                    ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp",
+                    ".hxx", ".inc", ".sql", ".json", ".md",
+                ]
+            )
+        )
+        self.excluded_source_patterns = tuple(
+            excluded_source_patterns
+            if excluded_source_patterns is not None
+            else [
+                ".env", "*.pem", "*.key", "*.p12", "*.pfx",
+                "*credential*", "*secret*",
+            ]
+        )
         try:
             self.symbol_name_re = re.compile(rf"^(?:{symbol_name_pattern})$")
             self.symbol_candidate_re = re.compile(
@@ -141,7 +162,7 @@ class SourceAccess:
                 )
                 is_declaration = (
                     at_file_scope
-                    and source.suffix == ".h"
+                    and source.suffix.lower() in {".h", ".hh", ".hpp", ".hxx"}
                     and following < len(text)
                     and text[following] == ";"
                 )
@@ -163,8 +184,8 @@ class SourceAccess:
             for root in self.symbol_roots:
                 for source in sorted(root.glob(pattern)):
                     try:
-                        resolved = source.resolve()
-                    except OSError:
+                        resolved = self._validate(str(source))
+                    except (OSError, SourceAccessError):
                         continue
                     if resolved in seen:
                         continue
@@ -313,12 +334,25 @@ class SourceAccess:
     def _validate(self, path: str) -> Path:
         """Resolve a source path and enforce roots, extensions and exclusions."""
         candidate = Path(path).resolve()
-        if candidate.name == "credentials.sql":
-            raise SourceAccessError("Credential files are never exposed")
-        if candidate.suffix.lower() not in {".c", ".h", ".sql", ".json", ".md"}:
-            raise SourceAccessError("Unsupported source file type")
-        if not any(candidate == root or root in candidate.parents for root in self.roots):
+        approved_root = next(
+            (
+                root
+                for root in self.roots
+                if candidate == root or root in candidate.parents
+            ),
+            None,
+        )
+        if approved_root is None:
             raise SourceAccessError("Source path is outside the approved roots")
+        relative = candidate.relative_to(approved_root).as_posix()
+        if any(
+            fnmatchcase(candidate.name.lower(), pattern.lower())
+            or fnmatchcase(relative.lower(), pattern.lower())
+            for pattern in self.excluded_source_patterns
+        ):
+            raise SourceAccessError("Source path matches an excluded pattern")
+        if candidate.suffix.lower() not in self.source_extensions:
+            raise SourceAccessError("Unsupported source file type")
         if not candidate.is_file():
             raise SourceAccessError("Source file does not exist")
         return candidate

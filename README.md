@@ -49,6 +49,15 @@ Copy `profiles/generic.json` and configure stable values:
   "source_roots": ["/project/src", "/project/include"],
   "symbol_globs": ["**/*.c", "**/*.h", "**/*.cpp", "**/*.hpp"],
   "symbol_name_pattern": "[A-Za-z_][A-Za-z0-9_]*",
+  "source_extensions": [".c", ".h", ".cpp", ".hpp", ".json", ".md"],
+  "excluded_source_patterns": [
+    ".env",
+    "*.pem",
+    "*.key",
+    "*credential*",
+    "*secret*"
+  ],
+  "redaction_patterns": [],
   "debug_symbol": "main",
   "breakpoints": ["process_request", "write_response"],
   "runner": {
@@ -61,6 +70,36 @@ Copy `profiles/generic.json` and configure stable values:
 
 `${NAME}` in a profile expands a required environment variable. Relative paths
 are resolved from the profile file.
+
+### Source access policy
+
+`source_extensions` controls which text files the browser may display.
+`excluded_source_patterns` rejects matching basenames or paths even when they
+are under an approved source root. Set these fields explicitly when a project
+needs additional file types or different exclusions.
+
+The source-root boundary remains mandatory. A path or symlink that resolves
+outside every configured source root is rejected.
+
+### Output redaction
+
+TraceForge always redacts private-key blocks, common secret fields, certificate
+fingerprints, and passwords embedded in standard URIs. Project-specific opaque
+identifiers can be protected without changing TraceForge:
+
+```json
+"redaction_patterns": [
+  {
+    "name": "tenant identifier",
+    "pattern": "tenant-[0-9]+",
+    "replacement": "[REDACTED_TENANT]"
+  }
+]
+```
+
+Custom patterns apply to debugger records, evaluated values, diagnostic errors,
+managed-runner output, browser events, and trace logs. Profiles are trusted
+local configuration; review regular expressions before sharing them.
 
 ## Managed command runner
 
@@ -114,6 +153,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 Use `--test-timeout-minutes 0` to disable the managed-runner timeout.
+The same default may be set with `TRACEFORGE_TEST_TIMEOUT_MINUTES`.
 
 ## Security
 

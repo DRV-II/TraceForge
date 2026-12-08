@@ -42,7 +42,10 @@ def parse_quoted_fields(record: str) -> dict[str, str]:
     return {name: mi_unescape(value) for name, value in _QUOTED_FIELD_RE.findall(record)}
 
 
-def parse_stop_record(record: str) -> dict:
+def parse_stop_record(
+    record: str,
+    redactor: Callable[[object], str] = redact,
+) -> dict:
     """Extract the useful top-frame fields from an MI stopped record."""
     fields = parse_quoted_fields(record)
     frame_record = extract_braced_value(record, "frame=")
@@ -56,7 +59,7 @@ def parse_stop_record(record: str) -> dict:
         "fullname": frame.get("fullname"),
         "line": int(frame["line"]) if frame.get("line", "").isdigit() else None,
         "address": frame.get("addr"),
-        "raw": redact(record),
+        "raw": redactor(record),
     }
 
 
@@ -100,11 +103,13 @@ class GdbMI:
         binary: str,
         on_stop: Callable[[dict], None],
         on_output: Callable[[str], None] | None = None,
+        redactor: Callable[[object], str] = redact,
     ) -> None:
         """Start GDB for binary and register asynchronous event callbacks."""
         self.binary = binary
         self.on_stop = on_stop
         self.on_output = on_output or (lambda _line: None)
+        self.redact = redactor
         self.process: subprocess.Popen[str] | None = None
         self._write_lock = threading.Lock()
         self._pending_lock = threading.Lock()
@@ -197,7 +202,7 @@ class GdbMI:
         """Evaluate one predefined expression in the selected frame."""
         response = self.command(f"-data-evaluate-expression {self._mi_quote(expression)}")
         fields = parse_quoted_fields(response)
-        return redact(fields.get("value", "unavailable"))
+        return self.redact(fields.get("value", "unavailable"))
 
     def command(self, command: str, timeout: float = 15) -> str:
         """Send a tokenized MI command and wait for its result record."""
@@ -218,10 +223,10 @@ class GdbMI:
         response = pending.response or ""
         match = _RESULT_RE.match(response)
         if not match:
-            raise GdbError(f"Malformed GDB response: {redact(response)}")
+            raise GdbError(f"Malformed GDB response: {self.redact(response)}")
         if match.group(2) == "error":
             fields = parse_quoted_fields(match.group(3) or "")
-            raise GdbError(fields.get("msg", redact(response)))
+            raise GdbError(self.redact(fields.get("msg", response)))
         return response
 
     def close(self) -> None:
@@ -266,11 +271,11 @@ class GdbMI:
             if line.startswith("*stopped"):
                 self._running = False
                 self._stopped.set()
-                stop = parse_stop_record(line)
+                stop = parse_stop_record(line, self.redact)
                 threading.Thread(target=self.on_stop, args=(stop,), daemon=True).start()
                 continue
             if line.startswith(("~", "&", "@")):
-                self.on_output(redact(line))
+                self.on_output(self.redact(line))
         self._fail_pending("GDB output stream closed")
 
     def _fail_pending(self, message: str) -> None:

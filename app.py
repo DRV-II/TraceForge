@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from debugger.events import EventBroker
 from debugger.profile import ProfileError, load_profile
+from debugger.redaction import Redactor
 from debugger.session import SessionController, SessionError
 from debugger.source_access import SourceAccess, SourceAccessError
 from debugger.workflow import Workflow
@@ -223,10 +224,12 @@ def build_server(
         raise ValueError("Test timeout must be zero or a positive number of minutes")
     broker = EventBroker()
     workflow = Workflow(profile)
+    redactor = Redactor(profile["redaction_patterns"])
     controller = SessionController(
         broker=broker,
         profile=profile,
         workflow=workflow,
+        redactor=redactor,
         test_timeout_seconds=(
             None if test_timeout_minutes == 0 else test_timeout_minutes * 60
         ),
@@ -235,6 +238,8 @@ def build_server(
         [Path(path) for path in profile["source_roots"]],
         symbol_globs=profile["symbol_globs"],
         symbol_name_pattern=profile["symbol_name_pattern"],
+        source_extensions=profile["source_extensions"],
+        excluded_source_patterns=profile["excluded_source_patterns"],
     )
     token = secrets.token_urlsafe(24)
     server = DebugServer((host, port), token, controller, broker, sources)
@@ -269,7 +274,7 @@ def main() -> None:
     parser.add_argument(
         "--test-timeout-minutes",
         type=float,
-        default=float(os.environ.get("AE_DEBUG_TEST_TIMEOUT_MINUTES", "240")),
+        default=float(os.environ.get("TRACEFORGE_TEST_TIMEOUT_MINUTES", "240")),
         help="overall test/debug timeout; 0 disables it (default: 240)",
     )
     args = parser.parse_args()

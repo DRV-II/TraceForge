@@ -11,7 +11,7 @@ from typing import Callable
 
 from .events import EventBroker
 from .gdb_mi import GdbError, GdbMI
-from .redaction import redact
+from .redaction import Redactor
 from .source_access import resolve_gdb_source
 from .trace_log import DebugTraceLog
 
@@ -28,6 +28,7 @@ class SessionController:
         broker: EventBroker,
         profile: dict,
         workflow,
+        redactor: Redactor,
         test_timeout_seconds: float | None,
     ) -> None:
         """Configure one target profile and initialize an idle session."""
@@ -35,11 +36,15 @@ class SessionController:
         self.profile = profile
         self.workflow = workflow
         self.runner = profile["runner"]
+        self.redact = redactor.redact
         self.program = Path(profile["program"]).resolve()
         self.source_directories = [
             Path(path).resolve() for path in profile["source_roots"]
         ]
-        self.trace = DebugTraceLog(Path(profile["trace_directory"]))
+        self.trace = DebugTraceLog(
+            Path(profile["trace_directory"]),
+            redactor=self.redact,
+        )
         self.test_timeout_seconds = test_timeout_seconds
         self.binary = self.program
         self.gdb: GdbMI | None = None
@@ -102,7 +107,12 @@ class SessionController:
                 )
             self._verify_target_process(int(target_pid))
 
-            gdb = GdbMI(str(self.binary), self._on_gdb_stop, self._on_gdb_output)
+            gdb = GdbMI(
+                str(self.binary),
+                self._on_gdb_stop,
+                self._on_gdb_output,
+                redactor=self.redact,
+            )
             with self._lock:
                 self.gdb = gdb
             gdb.start()
@@ -116,7 +126,7 @@ class SessionController:
                     gdb.insert_breakpoint(function)
                     installed += 1
                 except GdbError as exc:
-                    warnings.append(f"{function}: {redact(exc)}")
+                    warnings.append(f"{function}: {self.redact(exc)}")
             if self.workflow.breakpoints and installed == 0:
                 raise SessionError("No configured breakpoints could be installed")
 
@@ -216,13 +226,13 @@ class SessionController:
             try:
                 gdb.detach()
             except Exception as exc:
-                errors.append(f"GDB detach: {redact(exc)}")
+                errors.append(f"GDB detach: {self.redact(exc)}")
         if runner_process is not None and runner_process.poll() is None:
             try:
                 runner_process.terminate()
                 runner_process.wait(timeout=5)
             except Exception as exc:
-                errors.append(f"Runner close: {redact(exc)}")
+                errors.append(f"Runner close: {self.redact(exc)}")
         with self._lock:
             self._target_pid = None
             self._breakpoint_warnings.clear()
@@ -302,7 +312,9 @@ class SessionController:
                 self.runner_process = process
             output, _ = process.communicate(timeout=self.test_timeout_seconds)
             for line in output.splitlines():
-                self._publish({"type": "runner.output", "line": redact(line)})
+                self._publish(
+                    {"type": "runner.output", "line": self.redact(line)}
+                )
             success_codes = set(self.runner.get("success_exit_codes") or [0])
             marker = str(self.runner.get("success_marker") or "")
             passed = process.returncode in success_codes and (
@@ -355,7 +367,7 @@ class SessionController:
         try:
             frames = gdb.stack_frames()
         except GdbError as exc:
-            frames = [{"error": redact(exc)}]
+            frames = [{"error": self.redact(exc)}]
         stage = self.tracker.classify(stop.get("function"), frames)
         values: list[dict[str, str]] = []
         if stage is not None:
@@ -410,7 +422,7 @@ class SessionController:
 
     def _on_gdb_output(self, line: str) -> None:
         """Publish sanitized diagnostic GDB output."""
-        self._publish({"type": "gdb.output", "line": redact(line)})
+        self._publish({"type": "gdb.output", "line": self.redact(line)})
 
     def _cleanup_partial(self) -> None:
         """Close partially constructed processes after startup failure."""
@@ -451,7 +463,7 @@ class SessionController:
 
     def _publish_error(self, message: str) -> None:
         """Publish a sanitized actionable error."""
-        self._publish({"type": "error", "message": redact(message)})
+        self._publish({"type": "error", "message": self.redact(message)})
 
     def _publish(self, event: dict) -> None:
         """Send one browser event and copy it into the active run trace."""

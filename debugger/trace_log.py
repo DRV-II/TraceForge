@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import threading
+from typing import Callable
 
 from .redaction import redact
 
@@ -14,10 +15,15 @@ from .redaction import redact
 class DebugTraceLog:
     """Write one latest log and rotate it when the next test run begins."""
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        redactor: Callable[[object], str] = redact,
+    ) -> None:
         """Configure the private directory that owns all debug history."""
         self.directory = directory.resolve()
         self.latest = self.directory / "latest.log"
+        self.redact = redactor
         self._lock = threading.RLock()
         self._stream = None
 
@@ -98,11 +104,14 @@ class DebugTraceLog:
     def _sanitize(self, value):
         """Redact every string before JSON escaping can hide secret fields."""
         if isinstance(value, dict):
-            return {str(key): self._sanitize(item) for key, item in value.items()}
+            return {
+                self.redact(key): self._sanitize(item)
+                for key, item in value.items()
+            }
         if isinstance(value, (list, tuple)):
             return [self._sanitize(item) for item in value]
         if isinstance(value, str):
-            return redact(value)
+            return self.redact(value)
         return value
 
     def _close_locked(self) -> None:

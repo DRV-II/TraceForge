@@ -15,6 +15,14 @@ class ProfileError(ValueError):
 
 
 _ENV_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_EXTENSION_RE = re.compile(r"^\.[A-Za-z0-9]+$")
+_DEFAULT_SOURCE_EXTENSIONS = [
+    ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".hxx", ".inc",
+    ".sql", ".json", ".md",
+]
+_DEFAULT_EXCLUDED_SOURCE_PATTERNS = [
+    ".env", "*.pem", "*.key", "*.p12", "*.pfx", "*credential*", "*secret*",
+]
 
 
 def _expand(value: Any) -> Any:
@@ -40,6 +48,49 @@ def _resolve_path(value: str, base: Path) -> str:
     if not path.is_absolute():
         path = base / path
     return str(path.resolve())
+
+
+def _source_extensions(profile: dict) -> list[str]:
+    """Normalize and validate source extensions from one profile."""
+    configured = profile.get("source_extensions", _DEFAULT_SOURCE_EXTENSIONS)
+    if not isinstance(configured, list) or not configured:
+        raise ProfileError("source_extensions must be a non-empty list")
+    extensions: list[str] = []
+    for value in configured:
+        extension = str(value).lower()
+        if not extension.startswith("."):
+            extension = f".{extension}"
+        if not _EXTENSION_RE.fullmatch(extension):
+            raise ProfileError(f"Invalid source extension: {value}")
+        extensions.append(extension)
+    return list(dict.fromkeys(extensions))
+
+
+def _redaction_patterns(profile: dict) -> list[dict[str, str]]:
+    """Validate bounded custom redaction rules before runtime use."""
+    configured = profile.get("redaction_patterns", [])
+    if not isinstance(configured, list) or len(configured) > 32:
+        raise ProfileError("redaction_patterns must be a list of at most 32 rules")
+    patterns: list[dict[str, str]] = []
+    for index, item in enumerate(configured, start=1):
+        if not isinstance(item, dict) or not item.get("pattern"):
+            raise ProfileError(f"Redaction rule {index} requires pattern")
+        pattern = str(item["pattern"])
+        replacement = str(item.get("replacement", "[REDACTED]"))
+        if len(pattern) > 512 or len(replacement) > 128:
+            raise ProfileError(f"Redaction rule {index} is too long")
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ProfileError(f"Invalid redaction rule {index}: {exc}") from exc
+        patterns.append(
+            {
+                "name": str(item.get("name", f"rule-{index}")),
+                "pattern": pattern,
+                "replacement": replacement,
+            }
+        )
+    return patterns
 
 
 def load_profile(
@@ -91,6 +142,25 @@ def load_profile(
         result.get("symbol_name_pattern")
         or r"[A-Za-z_][A-Za-z0-9_]*"
     )
+    result["source_extensions"] = _source_extensions(result)
+    excluded = result.get(
+        "excluded_source_patterns",
+        _DEFAULT_EXCLUDED_SOURCE_PATTERNS,
+    )
+    if not isinstance(excluded, list) or len(excluded) > 64:
+        raise ProfileError(
+            "excluded_source_patterns must be a list of at most 64 patterns"
+        )
+    excluded_patterns: list[str] = []
+    for item in excluded:
+        pattern = str(item)
+        if not pattern or len(pattern) > 256:
+            raise ProfileError(
+                "Excluded source patterns must contain 1-256 characters"
+            )
+        excluded_patterns.append(pattern)
+    result["excluded_source_patterns"] = excluded_patterns
+    result["redaction_patterns"] = _redaction_patterns(result)
 
     runner = dict(result.get("runner") or {"type": "none"})
     runner["type"] = str(runner.get("type") or "none")

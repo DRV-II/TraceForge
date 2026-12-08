@@ -1,4 +1,4 @@
-"""Redact credential material before it reaches logs or the browser."""
+"""Profile-driven secret redaction for logs and browser events."""
 
 from __future__ import annotations
 
@@ -9,24 +9,53 @@ _PEM_RE = re.compile(
     r"-----BEGIN [^-]+-----.*?-----END [^-]+-----",
     re.DOTALL,
 )
-_OCID_RE = re.compile(r"ocid1\.[A-Za-z0-9._-]+")
 _SECRET_FIELD_RE = re.compile(
-    r'(?i)(["\']?(?:private_key|api_key|auth_token|access_token|secret)["\']?\s*[:=]\s*)'
+    r'(?i)(["\']?(?:password|passphrase|private_key|api_key|client_secret|'
+    r'auth_token|access_token|session_token|secret)["\']?\s*[:=]\s*)'
     r'(["\'])(.*?)(\2)',
     re.DOTALL,
 )
+_UNQUOTED_SECRET_FIELD_RE = re.compile(
+    r'(?i)(\b(?:password|passphrase|private_key|api_key|client_secret|'
+    r'auth_token|access_token|session_token|secret)\s*[:=]\s*)'
+    r'(?!["\'])([^\s,;]+)'
+)
 _FINGERPRINT_RE = re.compile(r"(?i)\b(?:[0-9a-f]{2}:){15}[0-9a-f]{2}\b")
-_SQL_CONNECT_RE = re.compile(
-    r"(?i)\b([A-Za-z][A-Za-z0-9_$#]*/)[^@\s]+(@[A-Za-z0-9_.-]+)"
+_URI_CREDENTIAL_RE = re.compile(
+    r"(?i)(\b[a-z][a-z0-9+.-]*://[^:/\s]+:)[^@/\s]+(@[^\s/]+)"
 )
 
 
+class Redactor:
+    """Apply generic secret rules plus trusted profile-specific patterns."""
+
+    def __init__(self, patterns: list[dict] | None = None) -> None:
+        """Compile validated custom patterns supplied by the active profile."""
+        self._custom: list[tuple[re.Pattern[str], str]] = []
+        for item in patterns or []:
+            self._custom.append(
+                (
+                    re.compile(str(item["pattern"])),
+                    str(item.get("replacement", "[REDACTED]")),
+                )
+            )
+
+    def redact(self, value: object) -> str:
+        """Return text with generic and configured sensitive values hidden."""
+        text = str(value)
+        text = _PEM_RE.sub("[REDACTED_PRIVATE_KEY]", text)
+        text = _SECRET_FIELD_RE.sub(r"\1\2[REDACTED]\2", text)
+        text = _UNQUOTED_SECRET_FIELD_RE.sub(r"\1[REDACTED]", text)
+        text = _FINGERPRINT_RE.sub("[REDACTED_FINGERPRINT]", text)
+        text = _URI_CREDENTIAL_RE.sub(r"\1[REDACTED]\2", text)
+        for pattern, replacement in self._custom:
+            # Treat replacements as literal text instead of regex backreferences.
+            text = pattern.sub(lambda _match, value=replacement: value, text)
+        return text
+
+_DEFAULT_REDACTOR = Redactor()
+
+
 def redact(value: object) -> str:
-    """Return text with private keys, secret fields and identity values hidden."""
-    text = str(value)
-    text = _PEM_RE.sub("[REDACTED_PRIVATE_KEY]", text)
-    text = _SECRET_FIELD_RE.sub(r"\1\2[REDACTED]\2", text)
-    text = _OCID_RE.sub("[REDACTED_OCID]", text)
-    text = _FINGERPRINT_RE.sub("[REDACTED_FINGERPRINT]", text)
-    text = _SQL_CONNECT_RE.sub(r"\1[REDACTED]\2", text)
-    return text
+    """Apply the generic default rules for standalone parser callers."""
+    return _DEFAULT_REDACTOR.redact(value)
